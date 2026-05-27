@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>午餐接龙汇总工具</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;background:#f5f5f5;color:#333;min-height:100vh}
+.header{background:linear-gradient(135deg,#ff6b35,#f7931e);color:#fff;padding:20px 24px;text-align:center}
+.header h1{font-size:22px;margin-bottom:4px}
+.header p{font-size:13px;opacity:.85}
+.container{max-width:1000px;margin:0 auto;padding:20px}
+.input-section{background:#fff;border-radius:12px;padding:20px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.input-section h2{font-size:16px;margin-bottom:12px;color:#ff6b35}
+textarea{width:100%;height:300px;border:1px solid #ddd;border-radius:8px;padding:14px;font-size:13px;line-height:1.6;resize:vertical;font-family:inherit}
+textarea:focus{outline:none;border-color:#ff6b35}
+.btn-row{display:flex;gap:10px;margin-top:12px}
+.btn{padding:10px 24px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;transition:.2s}
+.btn:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(0,0,0,.15)}
+.btn-primary{background:#ff6b35;color:#fff}
+.btn-secondary{background:#eee;color:#333}
+.results{display:none}
+.results.show{display:block}
+.summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:20px}
+.summary-card{background:#fff;border-radius:12px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.summary-card h3{font-size:14px;color:#ff6b35;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #f0f0f0}
+.summary-item{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:13px}
+.summary-item .label{color:#555}
+.summary-item .count{font-weight:700;color:#333;background:#fff3ed;padding:2px 10px;border-radius:12px;min-width:32px;text-align:center}
+.detail-section{background:#fff;border-radius:12px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.06);margin-bottom:16px}
+.detail-section h3{font-size:14px;color:#ff6b35;margin-bottom:12px}
+.floor-group{margin-bottom:12px}
+.floor-group h4{font-size:13px;color:#666;margin-bottom:6px;padding:4px 8px;background:#f8f8f8;border-radius:4px}
+.order-item{font-size:12px;padding:4px 12px;color:#444;line-height:1.8}
+.total-badge{font-size:20px;font-weight:700;color:#ff6b35}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th{background:#fff3ed;padding:8px 12px;text-align:left;font-weight:600;color:#ff6b35}
+td{padding:8px 12px;border-bottom:1px solid #f0f0f0}
+tr:hover td{background:#fafafa}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;margin:1px 2px}
+.tag-spicy{background:#fee;color:#d32f2f}
+.tag-floor{background:#e3f2fd;color:#1565c0}
+.tag-special{background:#f3e5f5;color:#7b1fa2}
+</style>
+</head>
+<body>
+<div class="header">
+<h1>🍱 午餐接龙汇总工具</h1>
+<p>粘贴微信接龙内容，自动汇总每样饭菜的数量</p>
+</div>
+<div class="container">
+<div class="input-section">
+<h2>📋 粘贴接龙内容</h2>
+<textarea id="input" placeholder="将微信群里的接龙内容完整粘贴到这里..."></textarea>
+<div class="btn-row">
+<button class="btn btn-primary" onclick="analyze()">📊 开始汇总</button>
+<button class="btn btn-secondary" onclick="clearAll()">🗑️ 清空</button>
+</div>
+</div>
+<div class="results" id="results"></div>
+</div>
+
+<script>
+function analyze(){
+    const raw = document.getElementById('input').value.trim();
+    if(!raw){alert('请先粘贴接龙内容');return;}
+    
+    // Parse menu section and orders section
+    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l);
+    
+    // Find where orders start (first line starting with "1." or "1、")
+    let orderStart = -1;
+    for(let i=0;i<lines.length;i++){
+        if(/^\d+[\.\、\s]/.test(lines[i])){orderStart=i;break;}
+    }
+    if(orderStart<0){alert('未找到接龙订单，请检查格式');return;}
+    
+    const menuLines = lines.slice(0, orderStart);
+    const orderLines = lines.slice(orderStart);
+    
+    // Parse menu to find staple options and dish options
+    const menuText = menuLines.join(' ');
+    
+    // Detect staple food options
+    const stapleOptions = [];
+    const stapleMatches = menuText.match(/[1-5]️⃣[^1-5️⃣]*/g) || [];
+    stapleMatches.forEach(m=>{
+        const clean = m.replace(/^[1-5]️⃣\s*/, '');
+        if(/白米饭/.test(clean)) stapleOptions.push('白米饭');
+        if(/杂粮/.test(clean)) stapleOptions.push('杂粮饭');
+        if(/粗粮|减脂/.test(clean)) stapleOptions.push('粗粮');
+        if(/面食|馒头/.test(clean)) stapleOptions.push('面食');
+        if(/焖饭/.test(clean)) stapleOptions.push('焖饭');
+    });
+    
+    // Detect main dish options (e.g., 油焖大虾/白灼虾)
+    const dishChoices = [];
+    const dishMatch = menuText.match(/([^\n#]+)（默认）\s*[\/\\|]\s*([^\n#（]+)/);
+    if(dishMatch){
+        dishChoices.push({name:dishMatch[1].trim(), isDefault:true});
+        dishChoices.push({name:dishMatch[2].trim(), isDefault:false});
+    }
+    
+    // Parse each order
+    const orders = [];
+    for(let i=0;i<orderLines.length;i++){
+        const line = orderLines[i];
+        // Match order pattern: number. name [rest]
+        const m = line.match(/^(\d+)[\.\、\s]\s*(.+)/);
+        if(!m) continue;
+        const orderNum = parseInt(m[1]);
+        const content = m[2];
+        
+        // Skip #1 if it's the organizer (卡卡/Yasmin) with no order details
+        if(orderNum === 1 && /卡卡|Yasmin/i.test(content)){
+            const hasOrder = /杂粮|粗粮|白米|焖饭|馒头|面食|加辣|玉米|红薯/.test(content);
+            if(!hasOrder) continue;
+        }
+        
+        const order = {
+            raw: content,
+            name: '',
+            floor: '',
+            staples: [],
+            spicy: false,
+            dishChoice: '',
+            specials: [],
+            noSoup: false,
+            soupSwap: '',
+            extraVeg: false,
+            lessRice: false,
+            extraMeat: false,
+            separatePack: false
+        };
+        
+        // Extract name (first word/Chinese characters before floor or food keywords)
+        const nameMatch = content.match(/^([^\d楼层辣杂粗白焖馒面米饭玉红薯南瓜汤换蔬菜青多少减半双加不要单独微]+)/);
+        if(nameMatch) order.name = nameMatch[1].trim().replace(/\s+$/, '');
+        else order.name = content.substring(0, 10);
+        
+        // Extract floor
+        const floorMatch = content.match(/(\d+)\s*楼/);
+        if(floorMatch) order.floor = floorMatch[1] + '楼';
+        
+        // Spicy
+        if(/加辣|辣|🌶|微辣/.test(content)) order.spicy = true;
+        
+        // Dish choice (e.g., 白灼虾 vs 油焖大虾)
+        if(dishChoices.length>0){
+            for(let dc of dishChoices){
+                if(content.includes(dc.name.replace(/[（）]/g,''))){
+                    order.dishChoice = dc.name;
+                }
+            }
+            if(!order.dishChoice) order.dishChoice = dishChoices.find(d=>d.isDefault)?.name || '';
+        }
+        
+        // Staple food parsing
+        const txt = content;
+        if(/焖饭/.test(txt)) order.staples.push('焖饭');
+        if(/杂粮/.test(txt)) order.staples.push('杂粮饭');
+        if(/粗粮|玉米|红薯|南瓜|减脂/.test(txt)) order.staples.push('粗粮');
+        if(/馒头|白吉馍|窝窝头|面食/.test(txt)) order.staples.push('面食');
+        if(order.staples.length===0 || (/白米饭/.test(txt) && !/不要白米饭/.test(txt))) {
+            if(/白米饭/.test(txt) || order.staples.length===0) {
+                if(order.staples.length===0) order.staples.push('白米饭');
+                else if(/白米饭/.test(txt)) order.staples.push('白米饭');
+            }
+        }
+        
+        // Special requests
+        if(/汤换|不要汤/.test(txt)){
+            order.noSoup = true;
+            const swapMatch = txt.match(/汤换(\S+)/);
+            if(swapMatch) order.soupSwap = swapMatch[1];
+        }
+        if(/多菜|多蔬菜|多青菜|多白菜/.test(txt)) order.extraVeg = true;
+        if(/少饭|减半|少米/.test(txt)) order.lessRice = true;
+        if(/多肉|多牛肉/.test(txt)) order.extraMeat = true;
+        if(/单独包装|单独打包/.test(txt)) order.separatePack = true;
+        if(/加饭|双份/.test(txt)) order.specials.push('加饭/双份');
+        
+        orders.push(order);
+    }
+    
+    // Aggregate results
+    const totalOrders = orders.length;
+    
+    // Staple counts
+    const stapleCounts = {};
+    orders.forEach(o=>{
+        o.staples.forEach(s=>{
+            stapleCounts[s] = (stapleCounts[s]||0) + 1;
+        });
+    });
+    
+    // Dish choice counts
+    const dishCounts = {};
+    if(dishChoices.length>0){
+        orders.forEach(o=>{
+            if(o.dishChoice){
+                dishCounts[o.dishChoice] = (dishCounts[o.dishChoice]||0) + 1;
+            }
+        });
+    }
+    
+    // Spicy count
+    const spicyCount = orders.filter(o=>o.spicy).length;
+    const noSoupCount = orders.filter(o=>o.noSoup).length;
+    const extraVegCount = orders.filter(o=>o.extraVeg).length;
+    const lessRiceCount = orders.filter(o=>o.lessRice).length;
+    const separateCount = orders.filter(o=>o.separatePack).length;
+    
+    // Floor grouping
+    const floorGroups = {};
+    orders.forEach(o=>{
+        const f = o.floor || '未标注';
+        if(!floorGroups[f]) floorGroups[f] = [];
+        floorGroups[f].push(o);
+    });
+    
+    // Render results
+    let html = `
+    <div class="summary-grid">
+        <div class="summary-card">
+            <h3>📦 总订单数</h3>
+            <div style="text-align:center;padding:10px 0">
+                <span class="total-badge">${totalOrders} 份</span>
+            </div>
+        </div>
+        <div class="summary-card">
+            <h3>🍚 主食统计</h3>
+            ${Object.entries(stapleCounts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
+                `<div class="summary-item"><span class="label">${k}</span><span class="count">${v}</span></div>`
+            ).join('')}
+            <div class="summary-item" style="border-top:1px solid #f0f0f0;margin-top:6px;padding-top:8px">
+                <span class="label"><b>主食总份数</b></span>
+                <span class="count" style="background:#ff6b35;color:#fff">${Object.values(stapleCounts).reduce((a,b)=>a+b,0)}</span>
+            </div>
+        </div>`;
+    
+    if(Object.keys(dishCounts).length>0){
+        html += `<div class="summary-card">
+            <h3>🍤 荤菜选择</h3>
+            ${Object.entries(dishCounts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
+                `<div class="summary-item"><span class="label">${k}</span><span class="count">${v}</span></div>`
+            ).join('')}
+        </div>`;
+    }
+    
+    html += `<div class="summary-card">
+            <h3>🌶️ 特殊要求</h3>
+            <div class="summary-item"><span class="label">加辣</span><span class="count">${spicyCount}</span></div>
+            <div class="summary-item"><span class="label">汤换菜/不要汤</span><span class="count">${noSoupCount}</span></div>
+            <div class="summary-item"><span class="label">多蔬菜</span><span class="count">${extraVegCount}</span></div>
+            <div class="summary-item"><span class="label">少饭/减半</span><span class="count">${lessRiceCount}</span></div>
+            <div class="summary-item"><span class="label">单独包装</span><span class="count">${separateCount}</span></div>
+        </div>
+    </div>`;
+    
+    // Floor detail
+    html += `<div class="detail-section"><h3>🏢 按楼层分组</h3>`;
+    const floorOrder = Object.keys(floorGroups).sort((a,b)=>{
+        if(a==='未标注') return 1;
+        if(b==='未标注') return -1;
+        return parseInt(a)-parseInt(b);
+    });
+    floorOrder.forEach(floor=>{
+        const group = floorGroups[floor];
+        html += `<div class="floor-group"><h4>${floor} (${group.length}份)</h4>`;
+        html += `<table><tr><th>姓名</th><th>主食</th><th>备注</th></tr>`;
+        group.forEach(o=>{
+            const tags = [];
+            if(o.spicy) tags.push('<span class="tag tag-spicy">辣</span>');
+            if(o.noSoup) tags.push('<span class="tag tag-special">汤换'+( o.soupSwap||'菜')+'</span>');
+            if(o.extraVeg) tags.push('<span class="tag tag-special">多菜</span>');
+            if(o.lessRice) tags.push('<span class="tag tag-special">少饭</span>');
+            if(o.extraMeat) tags.push('<span class="tag tag-special">多肉</span>');
+            if(o.separatePack) tags.push('<span class="tag tag-special">单独包装</span>');
+            if(o.dishChoice && dishChoices.length>0 && !dishChoices.find(d=>d.isDefault&&d.name===o.dishChoice)){
+                tags.push('<span class="tag tag-floor">'+o.dishChoice+'</span>');
+            }
+            html += `<tr><td>${o.name}</td><td>${o.staples.join('+')}</td><td>${tags.join(' ')}</td></tr>`;
+        });
+        html += `</table></div>`;
+    });
+    html += `</div>`;
+    
+    document.getElementById('results').innerHTML = html;
+    document.getElementById('results').classList.add('show');
+    document.getElementById('results').scrollIntoView({behavior:'smooth'});
+}
+
+function clearAll(){
+    document.getElementById('input').value = '';
+    document.getElementById('results').innerHTML = '';
+    document.getElementById('results').classList.remove('show');
+}
+</script>
+</body>
+</html>
